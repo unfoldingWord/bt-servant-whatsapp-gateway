@@ -580,6 +580,23 @@ async function handleCompleteCallback(callback: EngineCallback, env: Env): Promi
   }
 }
 
+const ENGINE_ERROR_FALLBACK =
+  'Sorry, I encountered an error processing your message. Please try again.';
+/** Longer than any worker UI string; anything this long is not one. */
+const MAX_ENGINE_ERROR_LENGTH = 1000;
+
+/**
+ * bt-servant-worker#468: the worker's `error` text is user-facing and localized
+ * (worker #481 keeps raw upstream text off it; a spend stop says the service is
+ * unavailable). Send it as is; fall back to the fixed English text only when it
+ * is missing, blank or implausibly long.
+ */
+function userFacingError(error: string | undefined): string {
+  const text = error?.trim();
+  if (!text || text.length > MAX_ENGINE_ERROR_LENGTH) return ENGINE_ERROR_FALLBACK;
+  return text;
+}
+
 /**
  * Handle an engine callback, dispatching by type.
  */
@@ -599,11 +616,7 @@ export async function handleEngineCallback(callback: EngineCallback, env: Env): 
   } else if (callback.type === 'error') {
     const errorMsg = callback.error ?? 'Unknown error';
     logger.error('Engine reported error', { error: errorMsg });
-    const sent = await sendToWhatsApp(
-      callback.user_id,
-      'Sorry, I encountered an error processing your message. Please try again.',
-      env
-    );
+    const sent = await sendToWhatsApp(callback.user_id, userFacingError(callback.error), env);
     if (!sent) {
       throw new Error(`Failed to send error message to ${callback.user_id.slice(0, 8)}...`);
     }
